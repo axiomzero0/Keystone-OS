@@ -22,6 +22,12 @@ RestartPolicy = struct {          // dampening: backoff doubles from 1 s to 60 s
 LogEvent    = struct {           // one structured log record: timestamp ns, source
                                   // DocId, event class, fixed 64 B payload slot, chain
                                   // sha256(prev) (owner: here; R7-R5-5 residual)
+                                  // SecEvent encoding (R12-R4-5): 80's audit() calls
+                                  // log_write with the SecEvent packed into the
+                                  // payload — actor ProcessId (8 B) then the SecEvent's
+                                  // 48 B payload — class taken from the SecEvent-
+                                  // reserved range [64, 128) of this class byte, ts
+                                  // and chain filled by this write path
     ts:        u64,
     src:       u8,
     class:     u8,

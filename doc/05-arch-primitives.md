@@ -31,6 +31,11 @@ PerCpu = struct {
     nmi_stack: *u8,               // NMI stack, 4 KiB (IST2), guard page
     df_stack:  *u8,               // double-fault stack, 4 KiB (IST3), guard page
     quiesce_gen: AtomicU64,       // incremented at every safe point and schedule (20);
+    in_idle:   bool,               // the watchdog's idle-exemption flag (40): plain
+                                  // store immediately before the idle loop's hlt,
+                                  // cleared on post-hlt interrupt return and on every
+                                  // schedule() taken from the idle task (20's clear
+                                  // step; R11-R1-1, R12-R1-3); NMI-readable lock-free
                                   // read by 10's accounting and by revocation waiters;
                                   // NMI handlers read it, never increment it
     pending:   AtomicU32,         // bit 0: dwork_pending (set by 40's ISR; consumed at an

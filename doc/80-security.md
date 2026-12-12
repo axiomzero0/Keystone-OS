@@ -58,10 +58,14 @@ SecEvent    = struct {           // one audit record bound for the 65 structured
     payload:   [u8; 48],          // class-specific detail, no secret material
 }
 
+```text
 EntropyPool  = struct {
     state:   CsprngState,         // ChaCha20-based DRBG
-    estimate: AtomicU64,          // bits of entropy mixed, per the credit table below
+    estimate: AtomicU64,          // bits of entropy mixed, per 40's credit rules
+                                  // (the credit table lives in 40, the entropy owner;
+                                  // R12-R2-6)
 }
+```
 
 There is no Principal or CapSet type: authority flows only through handle rights with the transfer rule (25, 60). The ASLR and getrandom policy below is part of this document.
 
@@ -161,38 +165,76 @@ Exception records (THPCS 52.3, all eight fields each). RDRAND is mandatory (01) 
 | Compensating controls | process isolation, KASLR, user ASLR, single-operator deployment |
 | Expiration | the earlier of R2 start or 2027-06-30 |
 | Approving authority | the spec owner per 95 (exception approvals are recorded in the round records) |
-| Approval | recorded in round-2 and round-3 of the spec owner's round records (maintained outside the repository per 95) |
+| Approval | recorded in round-2 and round-3 of the spec owner's round records (maintained in-repo under review-records/ per 95; R12-R5-5) |
 
-Exception records for DRBG constant-time evidence and R1 rollback deferral (THPCS 52.3, all eight fields each; R7-R4-4, R7-R4-11):
+Exception record — DRBG constant-time evidence (THPCS 52.3; R7-R4-4):
 
-| Field | DRBG constant-time evidence | R1 rollback deferral |
-|---|---|---|
-| Requirement | THPCS 34.5/34.6 | THPCS 48.3 |
-| Scope | the ChaCha20 DRBG permutation and seed-mixing path in 40 | the R1 fixed-root-volume boot chain |
-| Reason | evidence plan due at R1 close (INV-FS-3) | key-store volume with rollback protection deferred to R2 per 01 |
-| Risk | a timing side channel on the DRBG state could let a local process predict its own and other processes' random outputs; bounded by single-operator scope, the source-level no-secret-index and no-secret-branch rule, and the evidence deadline at R1 close (R8-R4-8) | substitution of an older still-validly-signed image pair; attacker needs volume write access |
-| Compensating controls | source-level no-secret-index and no-secret-branch rule already stated | mount validation (55), single-operator scope, audit events on every verify, the ksboot version floor (70; R7-R4-11) |
-| Requirement | THPCS 34.7 (residual exposure documented) and hardening item 1 (SMAP brackets) | — |
-| Scope | the wider AC window of batch accessor brackets (30) during which ring-0 code including nested interrupt handlers runs with EFLAGS.AC=1 (R8-R3-2) | — |
-| Reason | per-entry brackets relaxed to one bracket per contiguous validated batch for batch throughput (R7-R3-2) | — |
-| Risk | kernel accesses to user memory inside the window are not SMAP-checked; nested ISR code inherits AC=1 | — |
-| Compensating controls | per-entry FixupTbl recovery independent of bracket width, ISRs perform no user-memory access (40), CR0.AM cleared so #AC cannot arise (R6-R3-1), single-operator deployment | — |
-| Expiration | R1 close | — |
-| Approving authority | the spec owner | — |
-| Approval | the round-8 round record (R10-R4-2 field completion) | — |
-| Requirement | THPCS 34.7 | Kernel CFI (80 item: deferred pending target hardware) |
-| Scope | kernel indirect-branch targets | address-space isolation above single AS |
-| Reason | target-hardware population pending (01) | R2 scope deferral with accounts kept (01) |
-| Risk | indirect-branch target substitution inside the kernel | cross-AS secret exposure above the single-AS model |
-| Compensating controls | the trust-store verify gate on every executed image, single-operator deployment | single-AS isolation active (15/50); multi-AS is R2 |
-| Expiration | 01 target-matrix population | R2 start |
-| Approving authority | the spec owner | the spec owner |
-| Approval | the round-10 round record (R10-R4-3) | the round-10 round record (R10-R4-3) |
-| Expiration | the R1 milestone close | R2 start |
-| Approving authority | the spec owner per 95 | the spec owner per 95 |
-| Approval | recorded in the round-7 round record | recorded in the round-7 round record |
+| Field | DRBG constant-time evidence |
+|---|---|
+| Requirement | THPCS 34.5/34.6 |
+| Scope | the ChaCha20 DRBG permutation and seed-mixing path in 40 |
+| Reason | evidence plan due at R1 close (INV-FS-3) |
+| Risk | a timing side channel on the DRBG state could let a local process predict its own and other processes' random outputs; bounded by single-operator scope, the source-level no-secret-index and no-secret-branch rule, and the evidence deadline at R1 close (R8-R4-8) |
+| Compensating controls | source-level no-secret-index and no-secret-branch rule already stated |
+| Expiration | R1 close |
+| Approving authority | the spec owner |
+| Approval | the round-7 round record |
 
-Audit: security events (image verification failures, grant revocations, OOM kills with dampening counters, entropy state (counters and health-test status only), IOMMU violations, log chain breaks) go to the structured log (65) with bounded formatting; detail payloads and log records carry no secret material — no keys, no DRBG key or counter, no entropy samples, no raw memory contents (THPCS 34.10; enforcement: audit, payload-content review at implementation; R8-R4-4); the write path is safe under failure and exhaustion (pre-allocated LogRing).
+Exception record — R1 rollback deferral (THPCS 52.3; R7-R4-11):
+
+| Field | R1 rollback deferral |
+|---|---|
+| Requirement | THPCS 48.3 |
+| Scope | the R1 fixed-root-volume boot chain |
+| Reason | key-store volume with rollback protection deferred to R2 per 01 |
+| Risk | substitution of an older still-validly-signed image pair; attacker needs volume write access |
+| Compensating controls | mount validation (55), single-operator scope, audit events on every verify, the ksboot version floor (70; R7-R4-11) |
+| Expiration | R2 start |
+| Approving authority | the spec owner |
+| Approval | the round-7 round record |
+
+Exception record — AC-window brackets (THPCS 52.3; R8-R3-2 field completion, R10-R4-2):
+
+| Field | AC-window brackets |
+|---|---|
+| Requirement | THPCS 34.7 (residual exposure documented) and hardening item 1 (SMAP brackets) |
+| Scope | the wider AC window of batch accessor brackets (30) during which ring-0 code including nested interrupt handlers runs with EFLAGS.AC=1 (R8-R3-2) |
+| Reason | per-entry brackets relaxed to one bracket per contiguous validated batch for batch throughput (R7-R3-2) |
+| Risk | kernel accesses to user memory inside the window are not SMAP-checked; nested ISR code inherits AC=1 |
+| Compensating controls | per-entry FixupTbl recovery independent of bracket width, ISRs perform no user-memory access (40), CR0.AM cleared so #AC cannot arise (R6-R3-1), single-operator deployment |
+| Expiration | R1 close |
+| Approving authority | the spec owner |
+| Approval | the round-8 round record |
+
+Exception record — kernel CFI deferral (THPCS 52.3; R8-R4-10, R10-R4-3):
+
+| Field | Kernel CFI deferral |
+|---|---|
+| Requirement | THPCS 34.7 |
+| Scope | kernel indirect-branch targets |
+| Reason | target-hardware population pending (01) |
+| Risk | indirect-branch target substitution inside the kernel |
+| Compensating controls | the trust-store verify gate on every executed image, single-operator deployment |
+| Expiration | 01 target-matrix population |
+| Approving authority | the spec owner |
+| Approval | the round-10 round record |
+
+Exception record — address-space isolation above single AS (THPCS 52.3; R8-R4-10, R10-R4-3):
+
+| Field | Address-space isolation above single AS |
+|---|---|
+| Requirement | THPCS 34.7 |
+| Scope | address-space isolation above single AS |
+| Reason | R2 scope deferral with accounts kept (01) |
+| Risk | cross-AS secret exposure above the single-AS model |
+| Compensating controls | single-AS isolation active (15/50); multi-AS is R2 |
+| Expiration | R2 start |
+| Approving authority | the spec owner |
+| Approval | the round-10 round record |
+
+Exception discriminator (R12-R4-2): an 80 record is required when a deferral leaves residual exposure on an active R1 surface (risk exception); a deferral that only moves a feature to a later milestone with no residual R1 exposure is pure scope and is owned by 01's coverage table alone. The rollback record above is the worked example of a deferral that carries residual exposure (boot-chain substitution risk on R1 hardware) and therefore holds an 80 record; the 47.3/47.5 deferrals (artifact-integrity signing, vulnerability response) are pure R2 scope with no R1 surface and are owned by 01.
+
+Audit: security events — the full thirteen-class closed set of the SecEvent definition above (verify-fail, revoke, oom-kill, iommu-violation, log-chain-break, entropy-state, kernel-log-saturation, kworker-overrun, watchdog-removal, task-termination, service-failure, drain-failure, ro-wrap), each written by its attributed owner document — go to the structured log (65) with bounded formatting via the SecEvent encoding (65's LogEvent definition; R12-R4-4, R12-R4-5); detail payloads and log records carry no secret material — no keys, no DRBG key or counter, no entropy samples, no raw memory contents (THPCS 34.10; enforcement: audit, payload-content review at implementation; R8-R4-4); the write path is safe under failure and exhaustion (pre-allocated LogRing).
 
 Algorithm complexity: not applicable (policy document; the checks above are the algorithm).
 

@@ -73,7 +73,7 @@ Cost: trivial non-blocking call O(1); validation O(1) per pointer with copy cost
 3. The syscall table and the ABI code page are never writable after boot (enforcement: panic; W^X).
 4. The ABI data page is never writable from user mode and never executable in any mapping (enforcement: panic).
 5. Handlers execute in task context only; none allocates in interrupt context (enforcement: audit).
-6. Every syscall that returns to its caller exits through the exit swapgs (the task-termination branch performs no exit swapgs: KGSB is dead-but-unread per 05 invariant 5 and the next context_switch_core overwrites it before any ring-3 return; R10-R3-5), before sysret; GS.base in ring 3 never holds the kernel per-CPU base (enforcement: panic; R2-R3-1).
+6. Every syscall that returns to its caller exits through the exit swapgs; the task-termination branch is the sanctioned exception stated once in step 5 (no exit swapgs, KGSB dead-but-unread per 05 invariant 5; R10-R3-5, R12-R5-2), before sysret; GS.base in ring 3 never holds the kernel per-CPU base (enforcement: panic; R2-R3-1).
 
 **Integration Points**
 Depends on: 15 (accessors, copy fixups, mmap family), 20 (parks, safe points), 40 (ABI data values, getrandom), 25 (spawn family composition, ABI page remap data from 00), 50 (io_submit, io_wait), 52 (socket ops), 55 (file ops; supplies 25's ImageSource implementation at the composition point), 60 (wait and grant ops), 05 (entry trampoline, MsrSet, fences).

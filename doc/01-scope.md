@@ -6,6 +6,7 @@ This document owns the hardware target matrix, the mandatory hardware feature ta
 **Formal Definitions**
 ```text
 Milestone = enum { R1, R2, R3 }
+```
 
 TargetMatrix row (THPCS Appendix K format; Unknown stays Unknown, never guessed):
 
