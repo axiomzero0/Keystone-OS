@@ -29,3 +29,11 @@
 ## Outcome: Continue
 
 One High (a round-9 patch defect in the idle-flag rule, caught and fixed) means the freeze rule is not yet met. The trend is converging: 59 → 36 → 36 findings, Highs 3 → 6 → 1, and rounds 9–10 produced zero faster-design votes — the round-7 performance designs are stable. Round 11 runs against 0b845a6.
+
+## Ids restored round 14 (R14-C-3; cited in doc/, text reconstructed from the applied change)
+
+R10-R1-2: 20's quiescence text — interrupt return advances quiesce_gen for user or kernel, including the idle task. Applied.
+R10-R1-5: 40's NMI-handler boundedness rule — no locks, no allocation, bounded, NMI-safe buffers only. Applied.
+R10-R3-2: 30's syscall exit — the task-termination branch as the only sanctioned failure branch; KGSB dead-but-unread. Applied.
+R10-R3-3: 52's inline-path error-CQE placement — published after 50's step-4 SQ head advance and before the syscall returns. Applied.
+R10-R3-5: 30's invariant 6 — every returning syscall exits through the exit swapgs; the termination branch is the sanctioned exception. Applied.

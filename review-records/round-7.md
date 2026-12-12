@@ -40,3 +40,10 @@ R5 domain (14): R7-R5-1 coverage row 3 honesty — Applied (01). R7-R5-2 ARP/NDP
 - Reviewer text for High findings and all FASTER-DESIGN-PROPOSED corrections is carried in the Agreed-faster-designs and Disposition register above; Medium/Low/Info entries are indexed one-line. The full verbatim reviewer reports exist in the session transcript of the round; this record is the durable index. (Recorded as a deviation from verbatim-records wording; the protocol owner may require full-text appendices at round 8.)
 - Round 7 produced zero Critical findings.
 - Round 8 must run against 5f7d551 with the same five domains; target: zero Critical and zero High, then the verification-only freeze round.
+
+## Ids restored round 14 (R14-C-3; cited in doc/, text reconstructed from the applied change)
+
+R7-R3-10: 50's completion-path deferral — the ISR performs only the lock-free dequeue and per-slot bucket publication; the driver work runs in the kworker. Applied.
+R7-R3-12: 60's ordering rule attribution — ordering claims follow the 05 per-profile rule. Applied.
+R7-R4-8: 65's log-service restart supervision — other exit causes record the audit event and notify without reclaiming. Applied.
+R7-R4-18: 25's per-MiB digest pipeline bound in verify_image's signature comment. Applied.

@@ -33,6 +33,7 @@ OOM parameters (design parameters per the 90 boundary rule; R7-R5-12, R8-R5-14):
 | KILL_ENTRY_WINDOW | 500 ms of sustained stage-1/2 activity before kill entry |
 | KILL_DAMPEN_INTERVAL | 500 ms minimum interval between kills |
 
+```text
 SecEvent    = struct {           // one audit record bound for the 65 structured log:
                                   // class (verify-fail, revoke, oom-kill, iommu-violation,
                                   // log-chain-break, entropy-state quarantine/reseed,
@@ -56,9 +57,7 @@ SecEvent    = struct {           // one audit record bound for the 65 structured
                                   // explicit)
     actor:     ProcessId,         // the acting process, 25
     payload:   [u8; 48],          // class-specific detail, no secret material
-}
 
-```text
 EntropyPool  = struct {
     state:   CsprngState,         // ChaCha20-based DRBG
     estimate: AtomicU64,          // bits of entropy mixed, per 40's credit rules

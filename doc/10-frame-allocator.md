@@ -120,7 +120,7 @@ Transition table (all transitions are single CAS operations on FrameWord; R2-R2-
 
 All magazine accesses (pop, insert, drain, refill write) run with preemption disabled on the owning CPU (R2-R2-13); a drain (magazine to buddy/edge under the domain lock, 10's reclaim path or a hot-magazine eviction) executes on the owning CPU with preemption disabled — never cross-CPU — so it cannot race the lock-free pop (R12-R2-5; a cross-CPU drain would be a data race on len/owned/frames, THPCS 16.2, and is prohibited).
 
-Quiescence for the accounting identity (invariant 6): observed under the domain lock, or when all CPUs of the domain have advanced quiesce_gen (05) since observation began. The identity: `total = free lists + edge pools + magazines + owned` (R2-R2-10).
+Quiescence for the accounting identity (invariant 5; R14-A-5): observed under the domain lock, or when all CPUs of the domain have advanced quiesce_gen (05) since observation began. The identity: `total = free lists + edge pools + magazines + owned` (R2-R2-10).
 
 Worst case is O(max_order) through the buddy path; the magazine path is O(1). Space is O(max_phys/4 KiB) for FrameMeta plus O(64 * 32) frames in magazines.
 

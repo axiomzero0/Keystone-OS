@@ -25,3 +25,7 @@ Round-8's patch script double-applied blocks while recovering from its quoting f
 ## Outcome: Continue
 
 Six High findings mean the freeze rule was not met in round 9. All were patch defects of rounds 7-8 rather than design regressions: five of the six High findings were defects in round-8's own patch text (clamp scope, unsigned delta, GS reword, formula wrap, horizon arithmetic), and the sixth (R9-R2-1) closed the last declared lock-order contradiction. Round 10 runs against f63fb43.
+
+## Ids restored round 14 (R14-C-3)
+
+R9-R4-5: SecEvent definition ownership — the audit-record definition lives in 80's Formal Definitions (moved there per R8-R5-10). Applied.

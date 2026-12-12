@@ -35,3 +35,7 @@ R5 domain: R8-R5-1 — High, above. R8-R5-2 stale duplicate FrameState/PerCpuMag
 - The spec owner's pre-round amendment (revision 8a, commit 73a644e) defined the 19 boundary types left open by round 7's R7-R5-5; three of the round-8 findings were against that amendment itself (WorkCtx payload types, IrqId/ClockKind, section placement), all dispositioned.
 - Round 8 produced zero Critical findings and 3 High; the freeze rule (zero Critical AND zero High) was not met, so round 9 must run against 6b0a9e7.
 - Vote summary: 58 OPTIMAL, 1 FASTER-DESIGN-PROPOSED — round 7's 21 faster-design integrations survived review: 13 were re-audited directly in round 8's focus questions and confirmed sound (Vyukov bucket, batched IOTLB, inline send, inline readout arithmetic now bounded, INIT overlap, STAC/CLAC batch brackets); none was reverted.
+
+## Ids restored round 14 (R14-C-3)
+
+R8-R5-0: ownership residual marker — the struct/definition owner annotations carried in the Formal Definitions blocks (multiple docs). Applied as the ownership-at-home convention.

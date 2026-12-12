@@ -24,6 +24,7 @@ KsbootConfig = struct {           // read from the root volume; every field vali
 ```
 KIF is the kernel variant of KEF (00, 25): the same container grammar, the kernel section set, position-independent with a loader-applied bias, no relocation table.
 
+```text
 Handoff = struct {                  // ksboot is the writer; the kernel is the
     mem_map:  MemMap,              // validating consumer (R4-R2-10, R4-R4-8);
     acpi:     AcpiTables,          // digests recorded in BootRecord.hw
@@ -31,6 +32,7 @@ Handoff = struct {                  // ksboot is the writer; the kernel is the
     cfg:      BootCfg,             // kernel path, root controller, housekeeping,
                                   // init quota
 }
+```
 
 Trust chain (one root of truth): ksboot embeds the Keystone root public key at ksboot build time. Enrollment strategy: the shim model; ksboot is signed by a standard UEFI certificate authority, the Keystone root is embedded in ksboot, and the UEFI CA dependency is recorded in the 92 supply-chain register (R2-R4-4). The chain is: UEFI Secure Boot verifies ksboot; ksboot verifies the kernel (KIF) and init (KEF) against the embedded root and delegated keys scoped by usage (80 holds the trust store semantics). Delegated key entries carry expiry semantics and a compiled-in revocation list updated on rebuild (80).
 

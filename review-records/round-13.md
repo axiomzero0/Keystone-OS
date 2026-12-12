@@ -32,3 +32,7 @@
 ## Outcome: Continue — freeze assessment next
 
 Zero Critical, zero design-level unsoundness, all three Highs were round-12 propagation artifacts, and the faster-design votes were both clean simplifications. Finding-count trend: 36 → 24 → 28 → 28, but severity trend: 3 High/0 Crit (r10) → 3/0 (r11) → 9/1 (r12, latent defects) → 3/0 (r13, pure propagation). Round 14 runs as the verification-only round against d181477: every invariant/obligation checked against its enforcement row in 92, every 92 predicate re-checked against component text, with the goal of zero findings — the freeze criterion per 95.
+
+## Ids restored round 14 (R14-C-3)
+
+R13-R1-1: 20's lock-order text — the O(REFILL_BATCH) <= 64 bound propagated from the R12-R2-1 Critical fix; corrected to 32 with the cap attributed to 10's magazine capacity. Applied.
