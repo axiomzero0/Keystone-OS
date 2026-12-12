@@ -35,7 +35,8 @@ PerCpu = struct {
                                   // store immediately before the idle loop's hlt,
                                   // cleared on post-hlt interrupt return and on every
                                   // schedule() taken from the idle task (20's clear
-                                  // step; R11-R1-1, R12-R1-3); NMI-readable lock-free
+                                  // step; R11-R1-1, R12-R1-3); the reader is the
+                                  // watchdog NMI only, lock-free (R13-R1-5)
                                   // read by 10's accounting and by revocation waiters;
                                   // NMI handlers read it, never increment it
     pending:   AtomicU32,         // bit 0: dwork_pending (set by 40's ISR; consumed at an
@@ -73,7 +74,7 @@ PioWidth    = enum { W8, W16, W32 }   // one of the three architecturally suppor
 
 BatchDesc = struct {              // shootdown batch, reference-counted
     range:    VRange,
-    full_as:  bool,               // set by the initiator per 15's two-threshold policy: range above 64 pages AND above 25 percent of the AS's mapped_pages; single PCID flush (R8-R2-5)
+    full_as:  bool,               // set by the initiator per 15's two-threshold policy (the thresholds are owned by 15's design-parameter table, stated once there; R13-R2-3); single PCID flush (R8-R2-5)
     pcid:     u16,
     ack:      AtomicU32,          // remaining acknowledgements
 }

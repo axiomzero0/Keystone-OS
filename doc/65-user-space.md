@@ -25,16 +25,21 @@ LogEvent    = struct {           // one structured log record: timestamp ns, sou
                                   // SecEvent encoding (R12-R4-5): 80's audit() calls
                                   // log_write with the SecEvent packed into the
                                   // payload — actor ProcessId (8 B) then the SecEvent's
-                                  // 48 B payload — class taken from the SecEvent-
-                                  // reserved range [64, 128) of this class byte, ts
-                                  // and chain filled by this write path
+                                  // 48 B payload; src is the writer's DocId, class
+                                  // from the SecEvent-reserved range [64, 128) of the
+                                  // class byte's partition (see the class field), and
+                                  // ts and chain filled by this write path
+                                  // (R13-R3-4, R13-R4-3)
     ts:        u64,
     src:       u8,
-    class:     u8,
+    class:     u8,                // partitioned: [0, 64) general log classes,
+                                  // [64, 128) SecEvent-reserved (80 owns the value
+                                  // assignment; R13-R3-4)
     payload:   [u8; 64],
     chain:     [u8; 32],
 }
 LogRec     = LogEvent             // the ring element type is the LogEvent record (defined above); N = 2048 = 256 KiB / 128 B (R8-R5-3)
+
 LogRing      = struct {           // pre-allocated at boot, 256 KiB
     ring:     [LogRec; N],        // fixed-size records, at most 128 B; bounded
     head:     AtomicU32,          // formatting; no allocation and no I/O on the write
@@ -86,6 +91,9 @@ Runtime      = struct {           // the user-space runtime every program runs o
                                   // run constructors, call main, exit with the code
 }
 ```
+
+SecEvent self-written classes (R13-R4-4; this document is the writer, 80's closed set): kernel-log saturation (the LogRing head wraps over the oldest unwritten record and a record must be dropped; payload = the dropped-record count since the last saturation event); log-chain-break (the sha256 chain fails verification at read; payload = the failing record index); service-failure (the log service fails an operation, e.g. the write path returns an error to a caller whose event was accepted; payload = the error code); ro-wrap (a read-only-volume log partition wraps; payload = the wrap epoch count). Each is written through the pre-allocated ring path — no allocation on the failure path of the logger itself.
+
 Init grant set (the complete authority inventory at boot; single owner here, referenced by 25): console out (framebuffer Device region plus serial handle), console in (key-event queue handle), root volume, boot config, log drain (R2-R4-16, R3-R3-4).
 
 **Algorithm**

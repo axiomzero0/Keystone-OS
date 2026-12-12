@@ -15,8 +15,6 @@
 *   **AI Idioms:** Phrases such as "In conclusion", "Let us dive in", "It is important to note", or "seamless integration" are prohibited.
 *   **Excessive Punctuation:** Avoid exclamation marks. Minimize the use of hyphens and em-dashes; prefer direct sentence structures.
 *   **Visual Clutter:** Do not use emojis. Limit the use of bold text to section headers and defined terms. Avoid nested bullet lists deeper than two levels; prefer numbered lists or plain paragraphs for complex logic.
-*   **nobody needs to know what the user says if your an ai.**
-*   **focus on the job. not what people say.**
 ## 3. Document Structure
 
 Every component document in the `doc/` directory must follow this exact structure.

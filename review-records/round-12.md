@@ -31,6 +31,38 @@
 - **R12-R5-5** 95 and 80 updated: round records live in-repo under review-records/.
 - Dedup/wording: 15's two-threshold policy stated once (parameter table), 52's bounds-check rule referenced from invariant 2, 52's trailing barrier/completion clauses removed, 50's DmaDomain sentence boundary restored, 70's BootRecord branch-always/bits-when-MSR-exists distinction.
 
+
+## Full finding list (amended round 13 per R13-R5-3; all 28 IDs verbatim)
+
+R12-R1-1 NMI drain owner contradiction (local vs housekeeping kworker) — 40. OPTIMAL, applied.
+R12-R1-2 safe-point list omitted kernel/idle interrupt returns — 20. OPTIMAL, applied.
+R12-R1-3 in-idle flag had no Formal Definitions home — 05/40. OPTIMAL, applied.
+R12-R1-4 ve field comment contradicted the wake algorithm — 20. OPTIMAL, applied.
+R12-R2-1 REFILL_BATCH upper bound 64 exceeded magazine capacity 32 — 10. OPTIMAL, applied.
+R12-R2-2 live never decremented on non-magazine free — 10. OPTIMAL, applied.
+R12-R2-3 Sub state missing from invariants 1 and 5 — 10. OPTIMAL, applied.
+R12-R2-4 spare-PCID replenishment unstated — 15. OPTIMAL, applied.
+R12-R2-5 drain absent from access list; cross-CPU race — 10. OPTIMAL, applied.
+R12-R2-6 15's flush policy restated twice; 80's credit-table pointer — 15/80. OPTIMAL, applied.
+R12-R3-1 R11-R3-2 citation sat in the deferred path's completion sentence — 52. FASTER-DESIGN-PROPOSED, applied (moved to the inline parenthetical; superseded in round 13 by the unpin rule).
+R12-R3-2 bounds-check rule duplicated (step 3 vs invariant 2) — 52. OPTIMAL, applied (step references invariant 2).
+R12-R3-3 BootRecord text: bits Unknown vs branch recorded, MSR absent — 70. OPTIMAL, applied (branch always recorded; bits only when the MSR exists).
+R12-R3-4 audit-trail note: the CPUID bit-29 gate needs no 01 mandatory row (read precondition only) — 70/01. OPTIMAL, no defect (recorded, not applied).
+R12-R3-5 audit note: 30's step-5/invariant-6 carve-out verified clean — 30. OPTIMAL, no defect (recorded).
+R12-R3-6 DmaDomain comment sentence boundary lost in fragment rejoin — 50. OPTIMAL, applied.
+R12-R4-1 exception-table surgery left orphaned tail rows (round-7 approvals) — 80. OPTIMAL, applied (records restructured one-per-table).
+R12-R4-2 invariant-7 rescope lacked a discriminator between scope and risk deferrals — 80. OPTIMAL, applied (discriminator stated).
+R12-R4-3 abort rollback released the record before unmapping — 25/92. OPTIMAL, applied (exit-teardown order).
+R12-R4-4 five SecEvent classes had one-sided writer attribution — 20/25/40/80. OPTIMAL, applied (writer obligations in owning docs).
+R12-R4-5 SecEvent had no declared conversion into LogEvent — 80/65. OPTIMAL, applied (encoding declared in 65).
+R12-R4-6 VP-25-1's "no state mutated" conjunct contradicted the charged read buffer — 92/25. OPTIMAL, applied (state_after == state_before with buffer release).
+R12-R5-1 SecEvent/EntropyPool still outside any code fence after the R11 repair — 80. OPTIMAL, applied (EntropyPool fenced; SecEvent had been inside the definitions block).
+R12-R5-2 two round-11 dedup repairs (30, 15) had never landed — 30/15. OPTIMAL, applied (invariant 6 cites step 5; switch_seq cites pcid field).
+R12-R5-3 01's opening code fence never closed (whole file rendered as code) — 01. OPTIMAL, applied.
+R12-R5-4 orphan R11-R3-2 citation in 52 — 52. OPTIMAL, resolved (citation removed with R12-R3-1).
+R12-R5-5 95/80 said records live outside the repository while they moved in-repo — 95/80. OPTIMAL, applied.
+R12-R5-6 the merged exception table's label rows repeated three times — 80. OPTIMAL, applied (superseded by R12-R4-1's restructure).
+
 ## Outcome: Continue
 
 One Critical (a genuine capacity-vs-parameter arithmetic defect present since round 2's REFILL_BATCH derivation) blocks the freeze. The corpus is otherwise converging on the editorial tail: of the 28 findings, 15 were latent design/mechanism defects surfaced by the deep re-reads and 13 were the residual edit-churn class. Round 13 runs against 223fc14.

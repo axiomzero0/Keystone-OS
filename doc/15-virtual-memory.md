@@ -67,7 +67,7 @@ AddressSpace = struct {
                                  // the same flush on every CPU in the victim's AS.cpus;
                                  // the victim is set PCID-less (sentinel) and marked
                                  // flush_pending, and allocates a fresh PCID at its next
-                                 // switch; the live-address-space limit is 4095 (one PCID of the 4096 is permanently reserved as the steal spare, R9-R2-3/R10-R2-4) and
+                                 // switch; the live-address-space limit is 4095 (one PCID slot of the 4096 sits outside the stealable set as the steal spare, its occupant rotating per the rotation rule below, R9-R2-3/R10-R2-4/R13-R2-4) and
                                  // as_create beyond it returns KErr::Busy (R3-R1-8)
     flush_pending: AtomicBool,   // set by initiators under the AS lock; checked under
                                  // the AS lock inside the switch (05)
@@ -100,8 +100,12 @@ AddressSpace = struct {
                                  // slot (count invariant: exactly one unallocated slot
                                  // at quiescence); a steal is permitted only while the
                                  // spare is free — one sentinel victim at a time —
-                                 // otherwise the switch takes the KErr::Busy path
-                                 // (retry at the next switch), never a nested steal
+                                 // otherwise the switch completes PCID-less: a
+                                 // full-flush CR3 load with no PCID tag, the victim
+                                 // allocated lazily at the next task-context point
+                                 // (never a nested steal, never a Busy return inside
+                                 // the infallible context_switch_core, R13-R1-6:
+                                 // an error path there would have no handler)
     mapped_pages: AtomicU64,     // per-AS mapped-page count, maintained under the AS
                                  // lock at map and unmap; the AS_FLUSH_SHARE input
                                  // (R7-R2-9)
@@ -113,7 +117,7 @@ Ordering claims in this document follow the 05 per-profile rule (R2-R3-12): on K
 
 **Algorithm**
 Page fault path (task context, per-CPU):
-1. Under the AS lock, look up the region in the interval tree. No region, or access above perm: return KErr::Fault; the handler terminates the task (termination only in R1; there is no registered fault-event mechanism, a recorded limitation). Anon fast path, 4 KiB only (R7-R2-5, R8-R2-3): for an order-0 Anon fault the AS lock is held across the lookup, allocation, fill, and install in one section; the order-0 magazine pop is O(1) lock-free, and the worst case is one magazine refill: the domain lock nested inside the AS lock for O(REFILL_BATCH) <= 64 bounded non-blocking list pops — the domain-inside-AS nesting is the sanctioned exception to the 20 global order (the domain lock is acquired inside the already-held AS lock; named to match 20's order text, R11-R1-4), sound because the domain lock is a leaf (10 acquires nothing above itself), recorded in 20's order text; one lookup suffices: every region-record mutation takes the same AS lock, so the install inside the lock is atomic against unmap and mprotect, and the step-4 revalidation does not apply to order-0 Anon faults. A huge Anon fault (order-9 alloc, 2 MiB fill) drops the AS lock before allocation and the fill and revalidates at install per the step-4 discipline; the 2 MiB fill does not run under the AS lock (R8-R2-3).
+1. Under the AS lock, look up the region in the interval tree. No region, or access above perm: return KErr::Fault; the handler terminates the task (termination only in R1; there is no registered fault-event mechanism, a recorded limitation). Anon fast path, 4 KiB only (R7-R2-5, R8-R2-3): for an order-0 Anon fault the AS lock is held across the lookup, allocation, fill, and install in one section; the order-0 magazine pop is O(1) lock-free, and the worst case is one magazine refill: the domain lock nested inside the AS lock for O(REFILL_BATCH) <= 32 bounded non-blocking list pops (REFILL_BATCH is capped at the magazine capacity 32, R12-R2-1; the bound is named once, in 10's refill step) — the domain-inside-AS nesting is the sanctioned exception to the 20 global order (the domain lock is acquired inside the already-held AS lock; named to match 20's order text, R11-R1-4), sound because the domain lock is a leaf (10 acquires nothing above itself), recorded in 20's order text; one lookup suffices: every region-record mutation takes the same AS lock, so the install inside the lock is atomic against unmap and mprotect, and the step-4 revalidation does not apply to order-0 Anon faults. A huge Anon fault (order-9 alloc, 2 MiB fill) drops the AS lock before allocation and the fill and revalidates at install per the step-4 discipline; the 2 MiB fill does not run under the AS lock (R8-R2-3).
 2. Classify and resolve (the AS lock is dropped during any device I/O of a File fill, THPCS 17.2):
    - Anon (huge): allocate order 9 from 10, fill the full 2 MiB through the direct map, install the 2 MiB PTE.
    - Anon (4 KiB): allocate order 0, fill the full 4 KiB through the direct map.

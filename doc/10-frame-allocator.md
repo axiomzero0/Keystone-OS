@@ -56,14 +56,18 @@ Domain      = struct {
     spans:    Vec<BuddySpan>,
     edges:    Vec<EdgePool>,       // remainders, never coalesced
     buddy:    Buddy,
-    live:     AtomicI64,           // frames not on the free lists or edge pools (owned plus magazine-resident), line-padded; updated once per refill (+batch) and once per order-k buddy/edge insertion (-2^k under the domain lock; no change on magazine insert — magazine inserts stay on the same side of the identity; R12-R2-2)
-                                    // batch (increment by the batch size under the domain
-                                    // lock) and once per batch drain, never per pop
-                                    // (R7-R2-1); a drain is frames leaving magazine
-                                    // space to the buddy or edge pools under the domain
-                                    // lock, decrementing len and owned together by
-                                    // the drained count (the owned == len identity
-                                    // holds at all four mutation points: pop, insert,
+    live:     AtomicI64,           // frames not on the free lists or edge pools (owned plus magazine-resident), line-padded;
+                                    // the crossing rule (R13-R1-2): live changes only
+                                    // when frames cross between the identity's sides —
+                                    // refill +batch, drain -drained, both under the
+                                    // domain lock, never per pop (R7-R2-1); a plain
+                                    // order-k free of a whole allocated block decrements
+                                    // -2^k (all k frames cross at once), a coalescing
+                                    // free decrements -1 (only the freed frame crosses;
+                                    // its merged neighbors were already on the free
+                                    // side), and magazine inserts do not touch live
+                                    // (same side; R12-R2-2, R13-R1-2); the owned == len
+                                    // identity holds at all four mutation points: pop, insert,
                                     // drain, and refill (refill sets both to the batch
                                     // count in one step; the magazine is empty at
                                     // refill; R11-R2-1); the
@@ -121,7 +125,7 @@ Quiescence for the accounting identity (invariant 6): observed under the domain 
 Worst case is O(max_order) through the buddy path; the magazine path is O(1). Space is O(max_phys/4 KiB) for FrameMeta plus O(64 * 32) frames in magazines.
 
 **Invariants**
-1. A frame is in exactly one of: a free list, an edge pool, a magazine, the Owned state, the Sub state (covered non-head frames of a live split, owned via the head; R12-R2-3), or Boot (enforcement: panic; 92 row VP-10-2).
+1. A frame is in exactly one of: a free list, an edge pool, a magazine, the Owned state, the Sub state (covered non-head frames of a live split, owned via the head; R12-R2-3), the Reclaim state (the transient free-in-progress state between the free CAS and the list insertion), or Boot (enforcement: panic; 92 row VP-10-2).
 2. No frame appears in two free lists; in-domain free blocks at the same order are merged before insertion completes (enforcement: Construct, verified by 92 row VP-10-2).
 3. A failed alloc leaves all counters, lists, pools, magazines, and metadata unchanged (enforcement: error; 92 row VP-10-1).
 4. Frames marked Boot are never returned by alloc; the boot allocator is retired before the first task-context allocation and later use panics. Boot-region retention: boot services code, boot services data, and loader data are marked Boot at handoff until the owning device is reset and its DmaDomain attached (70's quiescence step), then released (R2-R4-3) (enforcement: panic).
