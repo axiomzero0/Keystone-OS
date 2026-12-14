@@ -1,0 +1,14 @@
+// Keystone OS — L0 arch primitives + boot Early phase (doc/05, doc/70 step 4a).
+// Tether orchestrates; unsafe assembly (THPCS-STD-001) does register work.
+// Pinned tetherc 38641c0 workarounds (bugs reported upstream):
+//  - checked div/rem/shl/shr aux flag never defined -> no / % << >>
+//  - raw-ptr stores gated; loop{}+break unterminated; multi-extern-block
+//    misresolution; while-loop borrow false-positives on param reads.
+// All loops and register arithmetic live in arch_static.S.
+extern "C" {
+    fn k_early_boot() -> () effects { io, privileged, panic };
+}
+
+fn kmain() -> () effects { io, privileged, panic } {
+    k_early_boot();
+}
