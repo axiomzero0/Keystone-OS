@@ -1,8 +1,8 @@
 ### Keystone OS
 
-Keystone OS is implemented only in the Tether programming language (Tether compiler, pinned revision 38641c00825f3eca484f920729c60fb377e63cc9d61602114cc2398c723137c6, 2026-12-07). Verification uses automated theorem proving, SMT solving per CEP-SMT-01, and interactive theorem proving per the THPCS verification architecture.
+Keystone OS is implemented only in the Tether programming language (Tether compiler). Verification uses automated theorem proving, SMT solving per CEP-SMT-01, and interactive theorem proving per the THPCS verification architecture.
 
-https://github.com/axiomzero2/tether-compiler
+](https://github.com/axiomzero0/tether-compiler)
 
 ### Status
 
