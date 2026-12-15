@@ -21,6 +21,19 @@ k_hex_scratch:   .space 16
 .balign 64
 k_percpu_area:   .space 64          # doc/05 PerCpu placeholder (early phase)
 
+.section .rodata
+.balign 8
+# Minimal GDT: null, unused, 64-bit code (L=1), data.
+gdt:
+    .quad 0                       # 0x00: null
+    .quad 0                       # 0x08: unused
+    .quad 0x00AF9A000000FFFF      # 0x10: CS64 (L=1, D=0, P=1, DPL=0, exec)
+    .quad 0x00CF92000000FFFF      # 0x18: DS64 (RW, P=1)
+gdt_end:
+gdt_descriptor:
+    .word gdt_end - gdt - 1
+    .long gdt
+
 .section .text
 
 # Serial: COM1 16550 init. Safety: pure port I/O, single CPU boot phase.
@@ -36,8 +49,11 @@ serial_init:
     ret
 
 # serial_putc: %dil = char. Bounded LSR poll.
+# Safety: callee must preserve %rsi/%rdi (caller's string ptr+len) —
+# the dead `mov $(COM1+5),%si` of the first cut zero-extended %rsi
+# and silently unbounded the caller's loop (observed as junk after
+# the first banner char in the QEMU serial capture).
 serial_putc:
-    movw $(COM1+5), %si
     movl $100000, %ecx
 1:  movw $(COM1+5), %dx
     inb %dx, %al
@@ -52,15 +68,20 @@ serial_putc:
     ret
 
 # serial_puts_bytes: byte-walk string
+# Safety: %dil is the low byte of %rdi — mov %dl,%dil would destroy the
+# walk pointer after the first char (observed: banner 'K' then junk from
+# a wild address). Push %rdi across the call instead.
 serial_puts_bytes:
     xorl %ecx, %ecx
 1:  cmpq %rsi, %rcx
     jae 3f
-    movb (%rdi,%rcx), %dl
-    movb %dl, %dil
+    movzbl (%rdi,%rcx), %eax
+    pushq %rdi
+    movl %eax, %edi
     pushq %rcx
     call serial_putc
     popq %rcx
+    popq %rdi
     incq %rcx
     jmp 1b
 3:  ret
@@ -98,6 +119,8 @@ k_cpuid_creg2:                # leaf in %edi -> EBX in %rax (subleaf 0)
 
 # x86-64-v3 feature test (doc/01 mandatory table).
 # Safety: read-only CPUID; returns 1/0 in %rax.
+# leaf1.ECX mask 0x20d83201: SSE3(0) SSSE3(9) FMA(12) CX16(13) SSE4.1(19)
+# SSE4.2(20) MOVBE(22) POPCNT(23) F16C(29) per the doc/01 v3 baseline row.
 has_v3:
     movl $1, %eax ; xorl %ecx, %ecx ; cpuid
     movq %rcx, %r8
@@ -105,7 +128,7 @@ has_v3:
     movq %rbx, %r9
     movl $0x80000001, %eax ; cpuid
     movq %rcx, %r10
-    movq $0x03400001, %rax
+    movabsq $0x20d83201, %rax
     testq %rax, %r8
     jz .Lfail
     movq $0x00000128, %rax
@@ -183,3 +206,134 @@ k_early_boot:
 
 .globl k_hex_scratch
 .globl k_percpu_area
+
+
+# ---- 32-bit PVH entry stub ----
+# QEMU -kernel with PVH note enters here in 32-bit prot-mode, flat segs,
+# %ebx/%esi = hvm_start_info physical address, paging off, IDT off.
+# We just need to reach k_early_boot's 64-bit code: set up a minimal
+# page table + long mode, then jump into .text.
+.code32
+.section .text
+.globl pvh_entry32
+pvh_entry32:
+    cli
+    cld
+    # Check CPUID available (required for long mode)
+    movl $0x40000000, %eax
+    pushfl
+    popl %eax
+    movl %eax, %ebx
+    xorl $0x00200000, %eax   # try toggling CPUID bit
+    pushl %eax
+    popfl
+    pushfl
+    popl %eax
+    cmpl %ebx, %eax
+    je .Lno_longmode
+    # Long mode support check
+    movl $0x80000001, %eax
+    xorl %ecx, %ecx
+    cpuid
+    testl $0x20000000, %edx   # LM bit
+    jz .Lno_longmode
+    # Build page tables in .bss (below 4GB at ~2M mark... use static area)
+    # pml4[0] -> pd[0] -> 2MB huge page covering first 2MB; identity map 1GB via PDPT huge
+    movl $pml4, %eax
+    movl $pdpt, %ebx
+    orl $0x03, %eax           # present|writable
+    movl %eax, (pdpt + 0)     # pdpt[0] -> pd table
+    # set pml4[0] -> pdpt
+    movl $pdpt, %eax
+    orl $0x03, %eax
+    movl %eax, (pml4 + 0)
+    movl $pd, %ecx
+    # fill 512 PD entries as 2MB huge pages covering 0..1GB
+    xorl %ecx, %ecx
+1:  movl $pd, %eax
+    movl %ecx, %edx
+    shll $3, %edx             # entry offset
+    addl %edx, %eax
+    # entry value = ecx*2MB | present|writable|huge
+    movl %ecx, %edx
+    shll $21, %edx            # phys = ecx << 21
+    orl $0x083, %edx          # PS=2MB huge | RW | P
+    movl %edx, (%eax)
+    # also set the upper half of each entry (zero)
+    movl $0, 4(%eax)
+    incl %ecx
+    cmpl $512, %ecx
+    jne 1b
+    # pdpt[0] must point to pd
+    movl $pd, %eax
+    orl $0x03, %eax
+    movl %eax, (pdpt + 0)
+    # Enable PAE
+    movl %cr4, %eax
+    orl $0x00000020, %eax     # PAE
+    movl %eax, %cr4
+    # Load CR3 = pml4
+    movl $pml4, %eax
+    movl %eax, %cr3
+    # Enable long mode (set EFER.LME)
+    movl $0xC0000080, %ecx
+    rdmsr
+    orl $0x00000100, %eax    # LME
+    wrmsr
+    # Enable paging -> we are now in compat mode
+    movl %cr0, %eax
+    orl $0x80000000, %eax    # PG
+    movl %eax, %cr0
+    # Load our own GDT with a true 64-bit code descriptor (L=1).
+    # SeaBIOS GDT selector 0x08 is a 32-bit descriptor; jumping there keeps
+    # us in compat mode where null-SS load faults (#GP at mov %eax,%ss).
+    lgdtl gdt_descriptor
+    # Far jump into the 64-bit code segment (selector 0x10 = our CS64)
+    ljmp $0x10, $1f
+1:  .code64
+    .globl pvh_entry64
+pvh_entry64:
+    # Reload proper segments (null except code via far jump already)
+    xorl %eax, %eax
+    movl %eax, %ds
+    movl %eax, %es
+    movl %eax, %ss
+    movl %eax, %fs
+    movl %eax, %gs
+    # Stack: use a static area
+    movq $stack_top, %rsp
+    call k_early_boot
+    # k_early_boot ends in hlt loop; just in case:
+    cli
+1:  hlt
+    jmp 1b
+.Lno_longmode:
+    # No serial yet in 32-bit stub — triple-fault style halt
+    cli
+1:  hlt
+    jmp 1b
+
+.section .bss
+.balign 4096
+.globl pml4, pdpt, pd, stack_bottom
+pml4:   .space 4096
+pdpt:   .space 4096
+pd:     .space 4096
+.balign 16
+stack_bottom: .space 16384
+stack_top:
+
+# ---- PVH ELF note (QEMU -kernel direct boot) ----
+# QEMU's -kernel path scans PT_NOTE program headers for a "Xen" note of
+# type XEN_ELFNOTE_PHYS32_ENTRY (18); its 32-bit value is the protected
+# mode entry address. Section type must be @note (SHT_NOTE) so the linker
+# emits a PT_NOTE segment.
+.section .note,"a",@note
+.align 4
+pvh_note:
+    .long 2f-1f                    # namesz  "Xen\0" = 4
+    .long 3f-2f                    # descsz  4 (one 32-bit entry address)
+    .long 18                       # XEN_ELFNOTE_PHYS32_ENTRY
+1:  .asciz "Xen"
+2:  .long pvh_entry32
+3:  .align 4
