@@ -18,7 +18,7 @@ extern "C" {
 // doc/05 arithmetic: hex formatter in Tether (div/rem/shl/shr now emit).
 // Writes 16 uppercase hex digits of value into buf[0..16], most-significant
 // first: position (15 - i) so the loop emits in increasing digit order.
-fn k_hex16(mut value: u64, buf: *mut u8) -> () effects { io } {
+fn k_hex16(mut value: u64, buf: *mut u8) -> () effects { io, panic } {
     let mut i: u64 = 0_u64;
     while (i < 16_u64) {
         let digit: u64 = value % 16_u64;

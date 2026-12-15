@@ -14,6 +14,8 @@ k_msg_ok:   .ascii "cpu: x86-64-v3 ok\n\0"
             .set k_msg_ok_len, . - k_msg_ok - 1
 k_msg_x2:   .ascii "apic: x2APIC enabled\n\0"
             .set k_msg_x2_len, . - k_msg_x2 - 1
+k_msg_nox2: .ascii "cpu: x2APIC required\n\0"
+            .set k_msg_nox2_len, . - k_msg_nox2 - 1
 
 .section .bss
 .balign 16
@@ -145,21 +147,33 @@ has_v3:
     movq %rbx, %r9
     movl $0x80000001, %eax ; cpuid
     movq %rcx, %r10
+    # All-bits semantics: doc/01 refuses when ANY bit is absent, so the
+    # gate is AND + CMP (not TEST, which passes on any single bit set).
     movabsq $0x20d83201, %rax
-    testq %rax, %r8
-    jz .Lfail
+    andq %rax, %r8
+    cmpq $0x20d83201, %r8
+    jne .Lfail
     movq $0x00000128, %rax
-    testq %rax, %r9
-    jz .Lfail
+    andq %rax, %r9
+    cmpq $0x00000128, %r9
+    jne .Lfail
     movq $0x00000021, %rax
-    testq %r10, %r10
-    jz .Lfail
-    testq %rax, %r10
-    jz .Lfail
+    andq %rax, %r10
+    cmpq $0x00000021, %r10
+    jne .Lfail
     movl $1, %eax
     ret
 .Lfail:
     xorl %eax, %eax
+    ret
+
+# x2APIC CPUID gate (doc/01 row: leaf 1 ECX bit 21). Must pass before the
+# MSR 0x1B bit-10 write or a non-x2APIC CPU takes #GP -> triple fault.
+has_x2apic:
+    movl $1, %eax ; xorl %ecx, %ecx ; cpuid
+    testq $0x00200000, %rcx
+    setne %al
+    movzbq %al, %rax
     ret
 
 # x2APIC enable (doc/05: MSR 0x1B, bits 8|10)
@@ -204,7 +218,15 @@ k_early_boot:
     movq $k_msg_v3_len, %rsi
     call serial_puts_bytes
     jmp .Lhalt
+.Lnox2:
+    leaq k_msg_nox2(%rip), %rdi
+    movq $k_msg_nox2_len, %rsi
+    call serial_puts_bytes
+    jmp .Lhalt
 .Lx2:
+    call has_x2apic
+    testq %rax, %rax
+    jz .Lnox2
     call k_lapic_x2apic
     leaq k_msg_x2(%rip), %rdi
     movq $k_msg_x2_len, %rsi
@@ -234,6 +256,9 @@ k_early_boot:
 pvh_entry32:
     cli
     cld
+    # Own stack before any push (loader %esp is firmware-provided; .bss
+    # stack is real RAM below 1GB). Keeps %ebx (hvm_start_info) intact.
+    movl $stack_top, %esp
     # Check CPUID available (required for long mode)
     movl $0x40000000, %eax
     pushfl
@@ -252,17 +277,22 @@ pvh_entry32:
     cpuid
     testl $0x20000000, %edx   # LM bit
     jz .Lno_longmode
-    # Build page tables in .bss (below 4GB at ~2M mark... use static area)
-    # pml4[0] -> pd[0] -> 2MB huge page covering first 2MB; identity map 1GB via PDPT huge
-    movl $pml4, %eax
-    movl $pdpt, %ebx
-    orl $0x03, %eax           # present|writable
-    movl %eax, (pdpt + 0)     # pdpt[0] -> pd table
-    # set pml4[0] -> pdpt
+    # Build page tables in .bss. Zero all three pages first: .bss is
+    # SHT_NOBITS (loader never writes it), so warm-reset RAM can carry
+    # stale nonzero upper dwords -> reserved-bit fault on first fetch.
+    movl $pml4, %edi
+    movl $3072, %ecx          # 3 pages x 1024 dwords
+    xorl %eax, %eax
+    rep stosl
+    # pml4[0] -> pdpt, pdpt[0] -> pd (both dwords written explicitly)
     movl $pdpt, %eax
     orl $0x03, %eax
-    movl %eax, (pml4 + 0)
-    movl $pd, %ecx
+    movl %eax, (pml4)
+    movl $0, (pml4 + 4)
+    movl $pd, %eax
+    orl $0x03, %eax
+    movl %eax, (pdpt)
+    movl $0, (pdpt + 4)
     # fill 512 PD entries as 2MB huge pages covering 0..1GB
     xorl %ecx, %ecx
 1:  movl $pd, %eax
@@ -279,10 +309,6 @@ pvh_entry32:
     incl %ecx
     cmpl $512, %ecx
     jne 1b
-    # pdpt[0] must point to pd
-    movl $pd, %eax
-    orl $0x03, %eax
-    movl %eax, (pdpt + 0)
     # Enable PAE
     movl %cr4, %eax
     orl $0x00000020, %eax     # PAE
@@ -317,8 +343,7 @@ pvh_entry64:
     movl %eax, %gs
     # Stack: use a static area
     movq $stack_top, %rsp
-    # Early asm slice, then the Tether half (kmain: TSC snapshot -> hex).
-    call k_early_boot
+    # kmain owns the sequence: k_early_boot then TSC -> hex (arch.tth).
     call kmain
     cli
 1:  hlt
