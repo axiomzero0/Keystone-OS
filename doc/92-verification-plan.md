@@ -63,7 +63,7 @@ THPCS Part VIII layer assignments:
 - Lean 4: planned for the augmented-rbtree eligibility invariant in 20; not started; recorded as Unknown.
 - TTP packaging: per THPCS 33.1 for every row that reaches E1 or above.
 
-TTH dependency register (begun, R1-R4-15): TTH-001 through TTH-021 are referenced by THPCS but not separately versioned; the binding in force is: the Tether language rules as implemented by the pinned toolchain, tether-compiler commit e7fe905363931044f0bc23f52d3e34adb66403ef7d12b4f6f29476c57a645b89 (2026-12-15; pin advanced from 38641c00 by the round-12 borrow-walk fix, R12-R2-5), with `tether standard.md` v2.0.0 as the governing engineering standard. The absence of separately versioned TTH specifications is recorded as an unresolved compliance item per the THPCS specification-dependency clause; it is not replaced by an undocumented assumption.
+TTH dependency register (begun, R1-R4-15): TTH-001 through TTH-021 are referenced by THPCS but not separately versioned; the binding in force is: the Tether language rules as implemented by the pinned toolchain, tether-compiler commit 59655e7b4a4e2c8e80a1a8bfa6d4faa9d91ba5f48ea19a1ec66f01b36d3f3d7c (2026-12-15; pin advanced from 38641c00 by the round-12 borrow-walk fix, R12-R2-5), with `tether standard.md` v2.0.0 as the governing engineering standard. The absence of separately versioned TTH specifications is recorded as an unresolved compliance item per the THPCS specification-dependency clause; it is not replaced by an undocumented assumption.
 
 Instrumented toolchain support (R2-R5-7): the pinned revision's support for the Instrumented mode of the 91 build matrix is recorded here as Unknown; if absent, the Instrumented mode falls back to the Correctness mode with the sanitizer set empty, the fallback is recorded in the build manifest, and the 91 invariant 4 rule applies.
 
@@ -71,7 +71,7 @@ Supply-chain register (R2-R4-4), the dependency inventory for THPCS 47.1 and the
 
 | Dependency | Role | Pin |
 |---|---|---|
-| Tether compiler | builds kernel, ksboot, user images | e7fe905363931044f0bc23f52d3e34adb66403ef7d12b4f6f29476c57a645b89 (2026-12-15; round-12 borrow-walk fix, R12-R2-5) |
+| Tether compiler | builds kernel, ksboot, user images | 59655e7b4a4e2c8e80a1a8bfa6d4faa9d91ba5f48ea19a1ec66f01b36d3f3d7c (2026-12-15; round-12 borrow-walk fix, R12-R2-5) |
 | LLVM (via the Tether compiler) | code generation | the revision shipped in the pinned compiler; recorded in the build manifest |
 | cvc5 | primary SMT solver | pinned at first execution; recorded per VRow report |
 | Z3 | secondary solver | pinned at first execution; recorded per VRow report |
