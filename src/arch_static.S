@@ -17,7 +17,7 @@ k_msg_x2:   .ascii "apic: x2APIC enabled\n\0"
 
 .section .bss
 .balign 16
-k_hex_scratch:   .space 16
+k_hex_scratch_buf:   .space 16
 .balign 64
 k_percpu_area:   .space 64          # doc/05 PerCpu placeholder (early phase)
 
@@ -86,22 +86,39 @@ serial_puts_bytes:
     jmp 1b
 3:  ret
 
-# k_hex_word: %rdi = value, %rsi = 16-byte out buffer
-k_hex_word:
-    movl $15, %ecx
-1:  movq %rdi, %rax
-    andl $0xF, %eax
-    cmpb $10, %al
-    jae 2f
-    addb $48, %al
-    jmp 3f
-2:  subb $10, %al
-    addb $65, %al
-3:  movb %al, (%rsi,%rcx)
-    shrq $4, %rdi
-    decl %ecx
-    jns 1b
+# Tether-owned hex formatter helpers (k_hex16 lives in arch.tth now).
+# k_buf_at: %rdi = buf, %rsi = index -> &buf[i]. Bounded pointer add —
+# the one register op Tether 0.1 cannot express (design 7.7 defers
+# pointer arithmetic to TTH-005). Safety: callers pass i < 16.
+k_buf_at:
+    leaq (%rdi,%rsi), %rax
     ret
+
+# k_tsc_read: rdtsc joined into one u64 (doc/70 boot measurement input).
+# Safety: read-only counter; kernel-mode invariant TSC per doc/01.
+k_tsc_read:
+    rdtsc
+    shlq $32, %rdx
+    orq %rdx, %rax
+    ret
+
+# k_hex_scratch: the 16-byte formatter output buffer (static, .bss).
+k_hex_scratch:
+    leaq k_hex_scratch_buf(%rip), %rax
+    ret
+
+# k_serial_puts: extern alias for serial_puts_bytes (System V: same args).
+k_serial_puts:
+    jmp serial_puts_bytes
+
+# tether_panic: compiler runtime trap for checked-op overflow paths
+# (tetherc emits calls to this for `effects { panic }` functions).
+# Early-phase semantics: freeze on the trap; no panic text channel yet.
+.globl tether_panic
+tether_panic:
+    cli
+1:  hlt
+    jmp 1b
 
 # CPUID register grabbers
 k_cpuid_creg:                 # leaf in %edi -> ECX in %rax
@@ -162,6 +179,11 @@ k_gsbase:
     ret
 
 .globl k_early_boot
+.globl k_buf_at
+.globl k_tsc_read
+.globl k_serial_puts
+.globl k_hex_scratch
+.globl serial_puts_bytes
 # The full Early-phase slice: serial init, banner, feature check (declared
 # refusal), x2APIC, GS base, TSC print, halt.
 k_early_boot:
@@ -189,22 +211,15 @@ k_early_boot:
     call serial_puts_bytes
     leaq k_percpu_area(%rip), %rdi
     call k_gsbase
-    # TSC snapshot (doc/70 boot measurement input)
-    rdtsc
-    shlq $32, %rdx
-    orq %rdx, %rax
-    movq %rax, %rdi
-    leaq k_hex_scratch(%rip), %rsi
-    call k_hex_word
-    leaq k_hex_scratch(%rip), %rdi
-    movq $16, %rsi
-    call serial_puts_bytes
+    # TSC print + halt now orchestrate from Tether (kmain -> k_hex16);
+    # k_early_boot ends here and returns to the 64-bit entry stub.
+    ret
 .Lhalt:
     cli
 1:  hlt
     jmp 1b
 
-.globl k_hex_scratch
+.globl k_hex_scratch_buf
 .globl k_percpu_area
 
 
@@ -302,8 +317,9 @@ pvh_entry64:
     movl %eax, %gs
     # Stack: use a static area
     movq $stack_top, %rsp
+    # Early asm slice, then the Tether half (kmain: TSC snapshot -> hex).
     call k_early_boot
-    # k_early_boot ends in hlt loop; just in case:
+    call kmain
     cli
 1:  hlt
     jmp 1b

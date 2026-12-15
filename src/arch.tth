@@ -1,14 +1,44 @@
 // Keystone OS — L0 arch primitives + boot Early phase (doc/05, doc/70 step 4a).
 // Tether orchestrates; unsafe assembly (THPCS-STD-001) does register work.
-// Pinned tetherc 38641c0 workarounds (bugs reported upstream):
-//  - checked div/rem/shl/shr aux flag never defined -> no / % << >>
-//  - raw-ptr stores gated; loop{}+break unterminated; multi-extern-block
-//    misresolution; while-loop borrow false-positives on param reads.
-// All loops and register arithmetic live in arch_static.S.
+// tetherc upstream fixed the five pinned bugs (div/rem/shift emission,
+// raw-ptr stores, loop+break termination, multi-extern resolution,
+// while-borrow false positives), so arithmetic and loops now live here.
+// What stays in arch_static.S and why (0.1 grammar limits, not bugs):
+//  - CPUID/MSR/port I/O: no intrinsics in the language
+//  - pointer arithmetic: design 7.7 defers it to TTH-005
+//  - array literals: gate at lowering (conformance row 3-718)
 extern "C" {
     fn k_early_boot() -> () effects { io, privileged, panic };
+    fn k_tsc_read() -> u64 effects { io };
+    fn k_hex_scratch() -> *mut u8 effects { io };
+    fn k_buf_at(buf: *mut u8, i: u64) -> *mut u8 effects { io };
+    fn k_serial_puts(msg: *const u8, len: u64) -> () effects { io };
 }
 
+// doc/05 arithmetic: hex formatter in Tether (div/rem/shl/shr now emit).
+// Writes 16 uppercase hex digits of value into buf[0..16], most-significant
+// first: position (15 - i) so the loop emits in increasing digit order.
+fn k_hex16(mut value: u64, buf: *mut u8) -> () effects { io } {
+    let mut i: u64 = 0_u64;
+    while (i < 16_u64) {
+        let digit: u64 = value % 16_u64;
+        let ascii: u8 = if (digit < 10_u64) {
+            (48_u64 + digit) as u8
+        } else {
+            (55_u64 + digit) as u8
+        };
+        let slot: *mut u8 = k_buf_at(buf, 15_u64 - i);
+        unsafe { *(slot) = ascii; }
+        value = value / 16_u64;
+        i = i + 1_u64;
+    }
+}
+
+// doc/70 boot measurement input: TSC snapshot printed as 16 hex digits.
 fn kmain() -> () effects { io, privileged, panic } {
     k_early_boot();
+    let tsc: u64 = k_tsc_read();
+    let scratch: *mut u8 = k_hex_scratch();
+    k_hex16(tsc, scratch);
+    k_serial_puts(scratch, 16_u64);
 }
