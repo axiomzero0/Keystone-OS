@@ -1,23 +1,61 @@
 // Keystone OS — L0 arch primitives + boot Early phase (doc/05, doc/70 step 4a).
-// Tether orchestrates; unsafe assembly (THPCS-STD-001) does register work.
-// tetherc upstream fixed the five pinned bugs (div/rem/shift emission,
-// raw-ptr stores, loop+break termination, multi-extern resolution,
-// while-borrow false positives), so arithmetic and loops now live here.
-// What stays in arch_static.S and why (0.1 grammar limits, not bugs):
-//  - CPUID/MSR/port I/O: no intrinsics in the language
-//  - pointer arithmetic: design 7.7 defers it to TTH-005
-//  - array literals: gate at lowering (conformance row 3-718)
+// Tether orchestrates the doc/01 mandatory feature table, the x2APIC
+// enable, the GS-base load, the bring-up programming (80 register rows
+// 31-32), and the IA32_ARCH_CAPABILITIES record; unsafe assembly
+// (THPCS-STD-001) does register work. Message ids are the stable table
+// indices in arch_static.S (k_refusal_tab, k_status_tab); kind 0 text is
+// the doc/01 declared refusal message, exact. Status ids 0..11 follow
+// doc/01 table order (rows 0..10 plus the row-11 VT-d pending note); ids
+// 12 and above are bring-up and diagnostic lines local to k_status_tab.
+//
+// Boot context (THPCS 15.1/15.2): the Early phase runs on the single BSP
+// with IF=0 from the PVH entry stub until the terminal halt; there is no
+// allocator, scheduler, IDT, lock, or log service, none may be called,
+// and console output through the Boot-only serial primitives is the sole
+// I/O. There are no reentrancy sources. Every function in this file is
+// Boot-context only (ctx: Boot); the serial primitives are Boot-only
+// until 40's console init replaces them.
+//
+// Effect vocabulary note (R12-R1-11): the closed 0.1 effect set has no
+// mutation-of-external-state or FFI bit; `io` is the standing mapping for
+// external-state mutation in this phase (recommended to the standards
+// owner for a 0.3 vocabulary extension). The port-I/O class is doc/80
+// register row 30.
 extern "C" {
     fn k_early_boot() -> () effects { io, privileged, panic };
-    fn k_tsc_read() -> u64 effects { io };
-    fn k_hex_scratch() -> *mut u8 effects { io };
-    fn k_buf_at(buf: *mut u8, i: u64) -> *mut u8 effects { io };
+    fn k_cpuid_eax(leaf: u64, sub: u64) -> u64 effects { io };
+    fn k_cpuid_ebx(leaf: u64, sub: u64) -> u64 effects { io };
+    fn k_cpuid_ecx(leaf: u64, sub: u64) -> u64 effects { io };
+    fn k_cpuid_edx(leaf: u64, sub: u64) -> u64 effects { io };
+    fn k_rdmsr(index: u64) -> u64 effects { io, privileged };
+    fn k_wrmsr(index: u64, value: u64) -> () effects { io, privileged };
+    fn k_cr4_set(bits: u64) -> () effects { privileged };
+    fn k_cr0_clear(bits: u64) -> () effects { privileged };
+    fn k_msg_copy(kind: u64, id: u64, dst: *mut u8) -> u64 effects { io };
+    fn k_msg_scratch() -> *mut u8 effects { io };
     fn k_serial_puts(msg: *const u8, len: u64) -> () effects { io };
+    // Never returns (terminal cli;hlt freeze); the panic bit models the
+    // non-return so callers must account it (design.md 8.1/8.3).
+    fn k_halt() -> () effects { privileged, panic };
+    fn k_percpu_area_addr() -> u64 effects { io };
+    fn k_archcap_store(value: u64) -> () effects { io };
+    fn k_archcap_branch_store(branch: u64) -> () effects { io };
+    fn k_archcap_presence_store(presence: u64) -> () effects { io };
+    fn k_buf_at(buf: *mut u8, i: u64) -> *mut u8 effects { io };
+    fn k_hex_scratch() -> *mut u8 effects { io };
+    fn k_tsc_read() -> u64 effects { io };
 }
 
-// doc/05 arithmetic: hex formatter in Tether (div/rem/shl/shr now emit).
+// doc/05 arithmetic: hex formatter in Tether (tetherc div/rem/shl/shr emit).
 // Writes 16 uppercase hex digits of value into buf[0..16], most-significant
 // first: position (15 - i) so the loop emits in increasing digit order.
+// Safety of the raw-pointer store (THPCS 18.1): the store is the one
+// operation the 0.1 grammar cannot express through a safe path; the
+// invariant is that k_buf_at(buf, 15-i) is within buf[0..16] because
+// i < 16 on every iteration (the loop bound); the region accessed is the
+// caller-provided 16-byte k_hex_scratch_buf; no aliases to that buffer
+// exist at the store (each call writes a distinct position); failure is
+// impossible short of the bound violation the loop shape excludes.
 fn k_hex16(mut value: u64, buf: *mut u8) -> () effects { io, panic } {
     let mut i: u64 = 0_u64;
     while (i < 16_u64) {
@@ -34,11 +72,217 @@ fn k_hex16(mut value: u64, buf: *mut u8) -> () effects { io, panic } {
     }
 }
 
-// doc/70 boot measurement input: TSC snapshot printed as 16 hex digits.
+// Prints one table message (ctx: Boot only). A zero length from k_msg_copy
+// means a table/caller id mismatch (program error): trap through the panic
+// intrinsic so the mismatch is a visible freeze, never silent output loss.
+// The mismatching id rides the panic reason argument (inert until a panic
+// channel exists; the freeze is the declared early-phase policy).
+fn k_msg_show(kind: u64, id: u64) -> () effects { io, panic } {
+    let dst: *mut u8 = k_msg_scratch();
+    let len: u64 = k_msg_copy(kind, id, dst);
+    if (len == 0_u64) {
+        panic(id as u32);
+    } else {
+        k_serial_puts(dst, len);
+    }
+}
+
+// Prints the declared refusal for a row, then freezes (doc/70: each
+// failure halts with the declared refusal message).
+fn k_row_refuse(id: u64) -> () effects { io, privileged, panic } {
+    k_msg_show(0_u64, id);
+    k_halt();
+}
+
+// One-condition mandatory row: require every mask bit of reg (doc/01
+// all-bits semantics: refuse when ANY bit is absent, so the gate is
+// AND + CMP), then print the row status or the declared refusal.
+fn k_row1(reg: u64, mask: u64, id: u64) -> () effects { io, privileged, panic } {
+    if ((reg & mask) == mask) {
+        k_msg_show(1_u64, id);
+    } else {
+        k_row_refuse(id);
+    }
+}
+
+// Two-condition row: both register masks must be complete.
+fn k_row2(reg_a: u64, mask_a: u64, reg_b: u64, mask_b: u64, id: u64) -> () effects { io, privileged, panic } {
+    if ((reg_a & mask_a) == mask_a) {
+        if ((reg_b & mask_b) == mask_b) {
+            k_msg_show(1_u64, id);
+        } else {
+            k_row_refuse(id);
+        }
+    } else {
+        k_row_refuse(id);
+    }
+}
+
+// Three-condition row (the v3 baseline row spans three leaves).
+fn k_row3(reg_a: u64, mask_a: u64, reg_b: u64, mask_b: u64, reg_c: u64, mask_c: u64, id: u64) -> () effects { io, privileged, panic } {
+    if ((reg_a & mask_a) == mask_a) {
+        if ((reg_b & mask_b) == mask_b) {
+            if ((reg_c & mask_c) == mask_c) {
+                k_msg_show(1_u64, id);
+            } else {
+                k_row_refuse(id);
+            }
+        } else {
+            k_row_refuse(id);
+        }
+    } else {
+        k_row_refuse(id);
+    }
+}
+
+// doc/70 Early phase, step 4a (ctx: Boot only): the doc/01 mandatory
+// feature table with the declared refusal per row, the x2APIC enable and
+// bring-up programming behind the full gate, the IA32_ARCH_CAPABILITIES
+// record, the boot measurement input, and the early-phase halt.
+// Harness entry note: the doc/70 boundary signature is
+// kmain(handoff: &Handoff) -> Result<(), KErr>; the parameterless harness
+// entry owns the same Early-phase sequence until the ksboot handoff lands.
 fn kmain() -> () effects { io, privileged, panic } {
     k_early_boot();
+
+    // doc/01 mandatory table, in table order. The whole table gates every
+    // privileged bring-up write below (doc/70 step 4: the mandatory
+    // hardware check is the explicit first step; doc/80 row 32's
+    // precondition "the 01 feature checks passed" holds by order).
+    // Row 0: x86-64-v3 baseline — leaf 1 ECX (SSE3 SSSE3 FMA CX16 SSE4.1
+    // SSE4.2 MOVBE POPCNT F16C), leaf 7 EBX (BMI1 AVX2 BMI2), leaf
+    // 0x80000001 ECX (LAHF/SAHF LZCNT).
+    k_row3(k_cpuid_ecx(1_u64, 0_u64), 0x20D83201_u64,
+           k_cpuid_ebx(7_u64, 0_u64), 0x00000128_u64,
+           k_cpuid_ecx(0x80000001_u64, 0_u64), 0x00000021_u64,
+           0_u64);
+    // Row 1: XSAVE (leaf 1 ECX bit 26), AVX (bit 28); XSAVEOPT (leaf 0xD
+    // sub-leaf 1 EAX bit 0).
+    k_row2(k_cpuid_ecx(1_u64, 0_u64), 0x14000000_u64,
+           k_cpuid_eax(0xD_u64, 1_u64), 0x00000001_u64,
+           1_u64);
+    // Row 2: TSC-deadline timer mode (leaf 1 ECX bit 24). The boot gate
+    // checks the CPUID half; the MSR 0x6E0 programming obligation is the
+    // 40 timer init's use of it (doc/70 step 5, KernelInit) and is
+    // recorded as an open obligation in the round record.
+    k_row1(k_cpuid_ecx(1_u64, 0_u64), 0x01000000_u64, 2_u64);
+    // Row 3: RDTSCP (leaf 0x80000001 EDX bit 27).
+    k_row1(k_cpuid_edx(0x80000001_u64, 0_u64), 0x08000000_u64, 3_u64);
+    // Row 4: SMEP (leaf 7 EBX bit 7), SMAP (bit 20) — the architectural
+    // presence bits; the CR4 bits themselves are set at bring-up below
+    // (80 register row 32; leaf-1 ECX has no SMEP/SMAP bits).
+    k_row1(k_cpuid_ebx(7_u64, 0_u64), 0x00100080_u64, 4_u64);
+    // Row 5: invariant, nonstop TSC (leaf 0x80000007 EDX bit 8).
+    k_row1(k_cpuid_edx(0x80000007_u64, 0_u64), 0x00000100_u64, 5_u64);
+    // Row 6: x2APIC (leaf 1 ECX bit 21). The row check gates the mode
+    // write below: a non-x2APIC CPU would take #GP -> triple fault on the
+    // MSR 0x1B bit-10 write before any refusal message (doc/80 row 6).
+    k_row1(k_cpuid_ecx(1_u64, 0_u64), 0x00200000_u64, 6_u64);
+    // Row 7: PCID (leaf 1 ECX bit 17).
+    k_row1(k_cpuid_ecx(1_u64, 0_u64), 0x00020000_u64, 7_u64);
+    // Row 8: INVPCID (leaf 7 EBX bit 10).
+    k_row1(k_cpuid_ebx(7_u64, 0_u64), 0x00000400_u64, 8_u64);
+    // Row 9: RDRAND (leaf 1 ECX bit 30) — presence only; the startup and
+    // continuous health tests are the 40-owned HealthTests component's
+    // init-time obligation (doc/40; mirrored as policy in doc/80 item 9)
+    // and are recorded as an open obligation in the round record.
+    k_row1(k_cpuid_ecx(1_u64, 0_u64), 0x40000000_u64, 9_u64);
+    // Row 10: SHA-NI (leaf 7 EBX bit 29; doc/01 corrected to bit 29 from
+    // bit 31 — Intel SDM: bit 31 is AVX512VL, SHA extensions are bit 29).
+    k_row1(k_cpuid_ebx(7_u64, 0_u64), 0x20000000_u64, 10_u64);
+    // VT-d row (ACPI DMAR): the check needs the ACPI handoff, which the
+    // dev harness does not provide; printed as pending and recorded in
+    // the review round record — a recorded deferral, not a silent skip.
+    k_msg_show(1_u64, 11_u64);
+
+    // x2APIC enable (doc/70 step 4a; doc/80 register row 6): IA32_APICBASE
+    // (MSR 0x1B) read-modify-write setting bits 8|10|11 = BSP flag | EXTD |
+    // global enable. Bit 11 is ORed in so a handoff with the APIC globally
+    // disabled still enables it (the earlier 0x500 form relied on the
+    // firmware having set bit 11). Bits 8 and 11 are reset state on the
+    // BSP; the AP bring-up (doc/70 step 4b) ORs only bits 10|11.
+    let apic_base: u64 = k_rdmsr(0x1B_u64);
+    k_wrmsr(0x1B_u64, apic_base | 0xD00_u64);
+    k_msg_show(1_u64, 20_u64);
+
+    // GS base <- the early PerCpu placeholder (doc/05: GS base fixed at
+    // bring-up; IA32_GS_BASE, MSR 0xC0000101). The 64-byte .bss
+    // placeholder is stale warm-reset RAM until step 4b installs the real
+    // per-CPU area (which overwrites this load); nothing dereferences GS
+    // in this phase. Recorded in the round record: 4a performs an early
+    // placeholder load.
+    k_wrmsr(0xC0000101_u64, k_percpu_area_addr());
+
+    // Bring-up programming (80 privileged-operation register rows 31-32;
+    // precondition: every row above passed, the feature gate precedes
+    // the writes).
+    // IA32_TSC_AUX = CpuId (BSP = 0), the RDTSCP data source (doc/05).
+    k_wrmsr(0xC0000103_u64, 0_u64);
+    k_msg_show(1_u64, 12_u64);
+    // CR4: set SMEP (bit 20) | SMAP (bit 21) | MCE (bit 6). Known
+    // limitation: no IDT exists in the Early phase, so a real machine
+    // check in the window before 40's exception setup resets the machine
+    // instead of halting with a declared message; the ordering is required
+    // by 80 row 32 and recorded in the round record.
+    k_cr4_set(0x00300040_u64);
+    k_msg_show(1_u64, 13_u64);
+    // CR0: clear AM (bit 18) so #AC cannot arise (doc/80 exception record
+    // compensating control).
+    k_cr0_clear(0x00040000_u64);
+    k_msg_show(1_u64, 14_u64);
+
+    // IA32_ARCH_CAPABILITIES (doc/70 step 4a; doc/80 item 10): read gated
+    // on CPUID.(7:0).EDX bit 29, the MSR-presence bit. Record the
+    // presence bit, the value, and the selected branch in the BootRecord
+    // seed cells; the no-software-thunking branch needs RDCL_NO (bit 0)
+    // AND IBRS_ALL (bit 1), and the retpoline-class fallback applies
+    // otherwise; no #GP boot panic when the MSR is absent (R11-R4-6).
+    // Presence 0 means the MSR is absent and the mitigation bits are
+    // recorded Unknown (the value cell is meaningless in that case and
+    // reads as 0); presence 1 means the value cell holds the read MSR.
+    let edx7: u64 = k_cpuid_edx(7_u64, 0_u64);
+    if ((edx7 & 0x20000000_u64) == 0x20000000_u64) {
+        k_archcap_presence_store(1_u64);
+        let cap: u64 = k_rdmsr(0x10A_u64);
+        k_archcap_store(cap);
+        k_msg_show(1_u64, 15_u64);
+        let hex: *mut u8 = k_hex_scratch();
+        k_hex16(cap, hex);
+        k_serial_puts(hex, 16_u64);
+        k_msg_show(1_u64, 16_u64);
+        if ((cap & 0x3_u64) == 0x3_u64) {
+            k_archcap_branch_store(1_u64);
+            k_msg_show(1_u64, 17_u64);
+        } else {
+            k_archcap_branch_store(0_u64);
+            k_msg_show(1_u64, 18_u64);
+        }
+    } else {
+        k_archcap_presence_store(0_u64);
+        k_archcap_store(0_u64);
+        k_archcap_branch_store(0_u64);
+        k_msg_show(1_u64, 18_u64);
+    }
+    // Scoping note (doc/80 item 10): the branch is recorded at bring-up;
+    // retpoline-class thunk application begins when the kernel first
+    // contains attacker-influenced indirect branches (none exist in this
+    // phase: every call in the Early phase is direct). The interim
+    // exposure is carried by the doc/80 exception record, not by a
+    // silent omission.
+
+    // doc/70 boot measurement input: TSC snapshot at Early-phase
+    // completion, printed as 16 labeled hex digits (the mapping into the
+    // eventual BootRecord.t_kmain field lands with the record struct).
     let tsc: u64 = k_tsc_read();
     let scratch: *mut u8 = k_hex_scratch();
     k_hex16(tsc, scratch);
+    k_msg_show(1_u64, 21_u64);
     k_serial_puts(scratch, 16_u64);
+    k_msg_show(1_u64, 16_u64);
+
+    k_msg_show(1_u64, 19_u64);
+    // Dev-harness boundary: the doc/70 declared halt is the refusal halt;
+    // the harness additionally halts at Early-phase completion because
+    // the later phases (SMP bring-up onward) are not yet implemented.
+    k_halt();
 }

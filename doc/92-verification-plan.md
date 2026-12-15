@@ -53,15 +53,17 @@ Obligation rows (R1-R4-15, R1-R2-19):
 | VP-60-2 | 60 waiter state and stale grants | OWNERSHIP | waiter transitions are Waiting to Fired or Cancelled, never back; a revoked grant cannot be re-mapped; the epoch check rejects stale grants | one bucket, one grant, one revoke | 50 steps, 50 paths, 10 loops, 30 s |
 | VP-60-3 | 60 grant domain rule | BOUNDS | no grant can cover a non-user region: any Device, Kernel, or supervisor mapping in the range rejects with KErr::Perm; the range lies in the user half, ABI pages excluded (R3-R4-1) | ranges spanning the user-half boundary, ABI pages, direct map, kernel image | 60 steps, 60 paths, 10 loops, 30 s |
 | VP-65-1 | 65 log handle | OWNERSHIP | the log destination handle is never granted to any process other than the log service | one init, one log service, one attempted transfer | 50 steps, 50 paths, 10 loops, 30 s |
+| VP-TOBA-1 | TOBA walk-state invariant (round-12 fix, R12-R2-20) | ACCOUNTING, BOUNDS | after any bounded operation sequence over take_snapshot, restore_snapshot, merge_snapshots, let-binding, and loan-creation, the identity tables and state arrays are index-consistent: slots.size == sstate.size and places.size == pstate.size and loans.size == lstate.size, every loan target is a live place id, and bind_slot ids index inside the state arrays | one walk over a two-function module with a loop, a two-arm branch with asymmetric bindings, and one loan per arm | 50 steps, 50 paths, 10 loops, 30 s |
+| VP-TOBA-2 | TOBA loan-join lattice (round-12 fix, R12-R2-20) | OWNERSHIP, CONTROL_FLOW | after a two-branch join, a loan active on any live path blocks its target's owner reads, borrows, moves, and destructions; a loan ended on one path and active on the other still blocks; a loan whose target binding died with its arm blocks nothing and reads no stale place record | two arms, one loan per arm on distinct targets, one end_borrow in one arm, one post-join use per target | 50 steps, 50 paths, 10 loops, 30 s |
 
 THPCS Part VIII layer assignments:
 - Parsing, type checking, TOBA, TMA: at compile time by the Tether toolchain (rows carry the translation revision).
-- TAIE abstract interpretation: applied to the unsafe blocks in 05, 15 (CAS path), 50 (ring validation), with conservative approximations recorded per 31.5.
+- TAIE abstract interpretation: applied to the unsafe blocks in 05, 15 (CAS path), 50 (ring validation), with conservative approximations recorded per 31.5; the 05/70 boot-phase assembly blocks (arch_static.S) enter TAIE with the first formal verification round after the Early-phase implementation lands — no Construct-class row covers them yet, so nothing claims TAIE evidence for them today (R12-R4-8).
 - SMT (cvc5 primary, Z3 differential, Carcara on Alethe certificates): the rows above.
 - Lean 4: planned for the augmented-rbtree eligibility invariant in 20; not started; recorded as Unknown.
 - TTP packaging: per THPCS 33.1 for every row that reaches E1 or above.
 
-TTH dependency register (begun, R1-R4-15): TTH-001 through TTH-021 are referenced by THPCS but not separately versioned; the binding in force is: the Tether language rules as implemented by the pinned toolchain, tether-compiler commit 38641c00825f3eca484f920729c60fb377e63cc9d61602114cc2398c723137c6 (2026-12-07), with `tether standard.md` v2.0.0 as the governing engineering standard. The absence of separately versioned TTH specifications is recorded as an unresolved compliance item per the THPCS specification-dependency clause; it is not replaced by an undocumented assumption.
+TTH dependency register (begun, R1-R4-15): TTH-001 through TTH-021 are referenced by THPCS but not separately versioned; the binding in force is: the Tether language rules as implemented by the pinned toolchain, tether-compiler commit e7fe905363931044f0bc23f52d3e34adb66403ef7d12b4f6f29476c57a645b89 (2026-12-15; pin advanced from 38641c00 by the round-12 borrow-walk fix, R12-R2-5), with `tether standard.md` v2.0.0 as the governing engineering standard. The absence of separately versioned TTH specifications is recorded as an unresolved compliance item per the THPCS specification-dependency clause; it is not replaced by an undocumented assumption.
 
 Instrumented toolchain support (R2-R5-7): the pinned revision's support for the Instrumented mode of the 91 build matrix is recorded here as Unknown; if absent, the Instrumented mode falls back to the Correctness mode with the sanitizer set empty, the fallback is recorded in the build manifest, and the 91 invariant 4 rule applies.
 
@@ -69,7 +71,7 @@ Supply-chain register (R2-R4-4), the dependency inventory for THPCS 47.1 and the
 
 | Dependency | Role | Pin |
 |---|---|---|
-| Tether compiler | builds kernel, ksboot, user images | 38641c00825f3eca484f920729c60fb377e63cc9d61602114cc2398c723137c6 (2026-12-07) |
+| Tether compiler | builds kernel, ksboot, user images | e7fe905363931044f0bc23f52d3e34adb66403ef7d12b4f6f29476c57a645b89 (2026-12-15; round-12 borrow-walk fix, R12-R2-5) |
 | LLVM (via the Tether compiler) | code generation | the revision shipped in the pinned compiler; recorded in the build manifest |
 | cvc5 | primary SMT solver | pinned at first execution; recorded per VRow report |
 | Z3 | secondary solver | pinned at first execution; recorded per VRow report |

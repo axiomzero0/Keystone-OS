@@ -24,13 +24,13 @@ Mandatory hardware feature table (boot refuses with a declared message on any ab
 | XSAVE, XSAVEOPT, AVX | leaf 1 ECX bit 26 (XSAVE), bit 28 (AVX; implied by AVX2, FMA, and F16C per the SDM dependency rules, listed explicitly, R4-R3-6); leaf 0xD sub-leaf 1 EAX bit 0 (XSAVEOPT; R4-R5-1) | "cpu: XSAVE/XSAVEOPT required" |
 | TSC-deadline timer mode | leaf 1 ECX bit 24; MSR 0x6E0 programmed at bring-up | "timer: TSC-deadline required" |
 | RDTSCP | leaf 0x80000001 EDX bit 27; IA32_TSC_AUX programmed to CpuId at bring-up | "cpu: RDTSCP required" |
-| SMEP, SMAP | CR4 bits | "cpu: SMEP/SMAP required" |
+| SMEP, SMAP | CPUID 7 EBX bits 7 (SMEP), 20 (SMAP); the CR4 bits are set at bring-up (80 register row 32; R12-R3-3: the Check column named only the CR4 bits, which are 0 before bring-up on every machine, so the row names the architectural presence leaves; the emulator-caught wrong-leaf bug fixed the code to match) | "cpu: SMEP/SMAP required" |
 | invariant, nonstop TSC | CPUID 80000007 EDX | "cpu: invariant TSC required" |
 | x2APIC | CPUID 1 ECX bit 21 | "cpu: x2APIC required" |
 | PCID | CPUID 1 ECX bit 17 | "cpu: PCID required" |
 | INVPCID | CPUID 7 EBX bit 10 | "cpu: INVPCID required" |
 | RDRAND | CPUID 1 ECX bit 30, startup and continuous health tests | "rng: RDRAND required" |
-| SHA-NI | CPUID 7 EBX bit 31 (gates PC-80-1b; R7-R4-17) | "cpu: SHA-NI required" |
+| SHA-NI | CPUID 7 EBX bit 29 (gates PC-80-1b; R7-R4-17; bit corrected from 31 per R12-R5-14: the SDM enumerates the SHA extensions at bit 29, and bit 31 is AVX512VL) | "cpu: SHA-NI required" |
 | VT-d IOMMU | ACPI DMAR table | "iommu: VT-d required" |
 | MSI-X on PCIe devices | device capability | declared per device class |
 | checksum offload on supported NICs | device capability | declared per NIC list |

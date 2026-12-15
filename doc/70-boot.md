@@ -9,7 +9,11 @@ BootPhase   = enum { Firmware, Ksboot, Early, KernelInit, Spawn }  // monotonic
 
 BootRecord  = struct {
     t_firmware: u64, t_kmain: u64, t_smp: u64, t_init: u64,   // ms timestamps
-    hw:         BootHw,           // memory map digest, CPUID summary, ACPI table digests
+    hw:         BootHw,           // memory map digest, CPUID summary, ACPI table digests,
+                                  // and the ARCH_CAP record: value, presence, and branch
+                                  // (R12-R1-19; the Early-phase .bss seed cells land here;
+                                  // presence 0 means the MSR is absent and the bits are
+                                  // Unknown per the R11-R4-6 gating rule)
 }
 
 KsbootConfig = struct {           // read from the root volume; every field validated:

@@ -129,13 +129,17 @@ Privileged operation register (THPCS 35.1; reviewer is the round record that cov
 | 23 | page fault resolution (PTE CAS) | 15 | ring0 | region lookup; CAS install | R2 round 1 |
 | 24 | LogRing write (restricted context) | 65, 80 | ring0 | no alloc, no I/O on the path | R4 round 2 |
 | 25 | interrupt-state manipulation (cli, sti) | 30, 05, 40 | ring0 | per the entry and lock contracts | R3 round 2 |
-| 26 | descriptor-table loads (lgdt, lidt) | 05, 70 | ring0 | GDT and TSS declared in 05 | R3 round 2 |
+| 26 | descriptor-table loads (lgdt, lidt) | 05, 70 | ring0 | GDT and TSS declared in 05; the dev-harness PVH stub loads a 4-entry transitional GDT before the doc/05 Gdt exists (harness path, R12-R4-4) | R3 round 2 |
 | 27 | XCR0 programming (XSETBV) | 05, 70 | ring0 | XSAVE area sized at bring-up | R3 round 2 |
 | 28 | PCIe config-space and BAR access | 50, 70 | ring0 | controller owned; domain attached | R3 round 2 |
-| 29 | hlt (idle path) | 20 | ring0 | idle task defined; the waiter-count rule of 20 applies: hlt is permitted with the SAFE_POINT_INTERVAL timer armed when waiters are present (R3-R1-11) | R1 round 3 |
-| 30 | port I/O class (PS/2 at 0x60 and 0x64, serial ports) | 40 via 05 | ring0 | platform device owned; byte-wide accesses per the controller contract (R4-R4-4) | R3 round 4 |
+| 29 | hlt (idle path) | 20 | ring0 | idle task defined; the waiter-count rule of 20 applies: hlt is permitted with the SAFE_POINT_INTERVAL timer armed when waiters are present (R3-R1-11); the Early-phase k_halt is the terminal boot freeze, not the idle path (R12-R4-4) | R1 round 3 |
+| 30 | port I/O class (PS/2 at 0x60 and 0x64, serial ports) | 40 via 05 | ring0 | platform device owned; byte-wide accesses per the controller contract (R4-R4-4); the boot-console serial instance is Boot-context (05) until 40's console init replaces it (R12-R4-4); Tether effect mapping: io | R3 round 4 |
 | 31 | IA32_TSC_AUX programming | 05, 70 | ring0 | bring-up; RDTSCP mandatory (01) (R4-R4-4) | R3 round 4 |
 | 32 | CR4 and CR0 bring-up programming (SMEP, SMAP, MCE set; AM clear) | 05 via 70 | ring0 | the 01 feature checks passed at the earlier gate (R6-R3-1) | R3 round 6 |
+| 33 | IA32_ARCH_CAPABILITIES read (MSR 0x10A) | 70 via 05 | ring0 | CPUID.(7:0).EDX bit 29 set (R11-R4-6; recorded with presence, value, and branch in the BootRecord seed cells; added R12-R4-4) | R12 round 12 |
+| 34 | GS-base load (MSR 0xC0000101) | 05 via 70 | ring0 | bring-up; the Early-phase target is the per-CPU placeholder, overwritten by step 4b (doc/05: GS base fixed at bring-up; added R12-R4-4) | R12 round 12 |
+| 35 | x2APIC enable write (MSR 0x1B bits 8|10|11) | 70 via 40 | ring0 | mandatory feature check passed (row 6 above; the write follows the full doc/01 table so every row is checked first; added R12-R4-4) | R12 round 12 |
+| 36 | PVH long-mode transition (CR0/CR3/CR4/EFER/lgdt, dev-harness boot stub) | 70 | ring0 | PVH direct-boot entry state: 32-bit protected mode, paging off, loader GDT 32-bit; harness path only — the production chain is the ksboot handoff (doc/70 step 3; added R12-R4-4) | R12 round 12 |
 
 Appendix L remainder for every row (R6-R4-5):
 

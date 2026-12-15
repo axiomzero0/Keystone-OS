@@ -1,12 +1,14 @@
 ### Keystone OS
 
-Keystone OS is implemented only in the Tether programming language (Tether compiler). Verification uses automated theorem proving, SMT solving per CEP-SMT-01, and interactive theorem proving per the THPCS verification architecture.
-
-](https://github.com/axiomzero0/tether-compiler)
+Keystone OS is implemented in the Tether programming language (Tether compiler) with THPCS-governed unsafe assembly for register work the language does not express. Verification uses automated theorem proving, SMT solving per CEP-SMT-01, and interactive theorem proving per the THPCS verification architecture. Compiler: https://github.com/axiomzero0/tether-compiler
 
 ### Status
 
-Design phase. Component specifications live in `doc/`. Revision history is
+Implementation phase: the design is complete for the R1 component set and
+reviewed (11 rounds); the boot Early-phase slice (doc/70 step 4a: the
+doc/01 mandatory hardware gate, bring-up programming, and the
+arch-capabilities record) is implemented and verified in the emulator
+harness. Component specifications live in `doc/`. Revision history is
 the commit log. Adversarial review records are maintained by the spec owner
 outside the repository and are the revision authority. The review protocol is
 `doc/95-review-protocol.md`.
